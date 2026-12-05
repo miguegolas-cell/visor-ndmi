@@ -191,6 +191,14 @@
     let activeLayer = ndmiLayer;
     let activeSequiaLayer = null;
     let sequiaManifest = null;
+    let ndmiManifest = null;
+    function descripcionNdmi() {
+      if (!ndmiManifest || !ndmiManifest.ultima_escena_utc) return 'NDMI original · humedad de la vegetación';
+      const fecha = ndmiManifest.ultima_escena_utc.slice(0, 10).split('-').reverse().join('/');
+      const cobertura = typeof ndmiManifest.cobertura_valida === 'number'
+        ? ' · cobertura ' + Math.round(100 * ndmiManifest.cobertura_valida) + '%' : '';
+      return 'NDMI Sentinel-2 · última observación: ' + fecha + cobertura;
+    }
 
     function mostrarLeyenda(usarSequia) {
       tituloLeyenda.textContent = usarSequia ? 'Leyenda SPI / SPEI' : 'Leyenda NDMI';
@@ -208,7 +216,7 @@
         if (!map.hasLayer(ndmiLayer)) map.addLayer(ndmiLayer);
         activeLayer = ndmiLayer;
         map.fitBounds(bounds);
-        sequiaStatus.textContent = 'NDMI original · humedad de la vegetación';
+        sequiaStatus.textContent = descripcionNdmi();
         mostrarLeyenda(false);
       } else {
         const dato = sequiaManifest && sequiaManifest.indicadores && sequiaManifest.indicadores[tipo];
@@ -240,6 +248,17 @@
       }
     });
     indiceSelector.addEventListener('change', seleccionarIndice);
+    // El manifiesto de NDMI se crea con la primera ejecución válida.
+    // Si aún no existe, la imagen original sigue funcionando como siempre.
+    fetch('datos/ndmi/manifest.json', { cache: 'no-store' }).then(response => {
+      if (!response.ok) throw new Error('NDMI sin automatizar todavía');
+      return response.json();
+    }).then(manifest => {
+      if (!manifest || manifest.archivo !== 'Layer0.png' || !manifest.actualizado_utc) return;
+      ndmiManifest = manifest;
+      ndmiLayer.setUrl('Layer0.png?v=' + encodeURIComponent(manifest.actualizado_utc));
+      if (indiceSelector.value === 'ndmi') sequiaStatus.textContent = descripcionNdmi();
+    }).catch(() => { /* Conservamos el PNG actual hasta la primera descarga válida. */ });
     fetch('datos/sequia/manifest.json', { cache: 'no-store' }).then(response => {
       if (!response.ok) throw new Error('No publicado');
       return response.json();
@@ -272,7 +291,8 @@
       const tipo = indiceSelector.value;
       const dato = tipo !== 'ndmi' && sequiaManifest?.indicadores?.[tipo];
       const link = document.createElement('a');
-      link.href = dato ? 'datos/sequia/' + encodeURIComponent(dato.archivo) : 'Layer0.png';
+      link.href = dato ? 'datos/sequia/' + encodeURIComponent(dato.archivo) :
+        (ndmiManifest ? 'Layer0.png?v=' + encodeURIComponent(ndmiManifest.actualizado_utc) : 'Layer0.png');
       link.download = dato ? (tipo.toUpperCase() + '_' + dato.periodo + '_Valencia.png') : 'NDMI_Valencia_Forestal.png';
       document.body.appendChild(link);
       link.click();
