@@ -9,8 +9,10 @@ No elimina capas publicadas si falla la descarga o el procesamiento.
 from __future__ import annotations
 
 import argparse
+import gzip
 from datetime import datetime, timezone
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -18,12 +20,13 @@ import tempfile
 import zipfile
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageChops, ImageDraw
 import xarray as xr
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "datos" / "sequia"
 MANIFEST = OUT / "manifest.json"
+BOUNDARY_FILE = ROOT / "datos" / "base" / "limites_cv.polyline.json.gz"
 DATASET = "derived-drought-historical-monthly"
 TARGETS = {
     "spi_3": ("spi", 3),
@@ -31,8 +34,12 @@ TARGETS = {
     "spei_6": ("spei", 6),
     "spei_12": ("spei", 12),
 }
-# Extensión que utiliza el mapa NDMI existente en index.html.
-WEST, SOUTH, EAST, NORTH = -1.679271175927163, 38.534098589468, 0.1249959139165868, 40.363559526968
+# Extensión REAL de Alicante, Castellón y Valencia; no la del NDMI provincial.
+WEST, SOUTH, EAST, NORTH = -1.5289155851, 37.8438987327, 0.6886664515, 40.7886311989
+# La rejilla fuente sigue a 0,25°. El PNG se pinta a mayor tamaño únicamente
+# para recortar el borde con antialias, no para crear detalle meteorológico.
+EXPORT_WIDTH = 1400
+MASK_SUPERSAMPLE = 2
 COLORS = [
     (-3.0, (128, 0, 38)),
     (-2.0, (175, 0, 42)),
@@ -66,7 +73,7 @@ def request_period(client, year: str, month: str, dataset_type: str, path: Path)
         "dataset_type": dataset_type,
         "year": [year],
         "month": [month],
-        "area": [40.55, -1.85, 38.35, 0.4],
+        "area": [41.05, -1.85, 37.60, 1.05],
     }
     client.retrieve(DATASET, req, str(path))
 
@@ -116,6 +123,112 @@ def names_for_member(payload: bytes, filename: str) -> list[tuple[str, str]]:
     return list(identified.items())
 
 
+
+def mercator_y(latitude: float | np.ndarray):
+    """Coordenada vertical Mercator (igual que la proyección EPSG:3857 de Leaflet)."""
+    return np.log(np.tan(np.pi / 4.0 + np.radians(latitude) / 2.0))
+
+
+def decode_polyline(text: str, precision: int = 4) -> list[tuple[float, float]]:
+    """Descodifica pares lat/lon en delta encoding; devuelve (lon, lat)."""
+    accum = [0, 0]
+    points = []
+    pos = 0
+    while pos < len(text):
+        for axis in (0, 1):
+            shift = 0
+            value = 0
+            while True:
+                if pos >= len(text):
+                    raise ValueError("Anillo cartográfico truncado")
+                b = ord(text[pos]) - 63
+                pos += 1
+                if b < 0:
+                    raise ValueError("Anillo cartográfico corrupto")
+                value |= (b & 0x1F) << shift
+                if b < 0x20:
+                    break
+                shift += 5
+                if shift > 32:
+                    raise ValueError("Coordenada cartográfica inválida")
+            accum[axis] += ~(value >> 1) if value & 1 else value >> 1
+        points.append((accum[1] / (10**precision), accum[0] / (10**precision)))
+    return points
+
+
+def load_cv_polygons() -> list[list[list[tuple[float, float]]]]:
+    if not BOUNDARY_FILE.is_file():
+        raise FileNotFoundError(f"Falta el límite geográfico obligatorio: {BOUNDARY_FILE}")
+    with gzip.open(BOUNDARY_FILE, "rt", encoding="utf-8") as file:
+        data = json.load(file)
+    if data.get("format") != "metvlc-polyline-polygons-v1":
+        raise ValueError("Formato de límite de la Comunitat Valenciana incorrecto")
+    polygons = [[decode_polyline(ring, data["precision"]) for ring in polygon]
+                for polygon in data.get("poligonos", [])]
+    if len(polygons) < 3 or not all(polygon and len(polygon[0]) >= 4 for polygon in polygons):
+        raise ValueError("El límite geográfico no contiene las tres provincias")
+    return polygons
+
+
+def soft_clip_cv(rgba: Image.Image, bounds: list) -> Image.Image:
+    """Recorta los valores por la Comunitat Valenciana, antialias SOLO en el borde.
+
+    Importante: se usa Mercator para que la costa y la frontera coincidan
+    con el mapa base de Leaflet, que muestra las imágenes en EPSG:3857.
+    """
+    polygons = load_cv_polygons()
+    width, height = rgba.size
+    south, west = bounds[0]
+    north, east = bounds[1]
+    top_y, bottom_y = float(mercator_y(north)), float(mercator_y(south))
+    sc = MASK_SUPERSAMPLE
+    mask_large = Image.new("L", (width * sc, height * sc), 0)
+    draw = ImageDraw.Draw(mask_large)
+
+    def convert(points):
+        return [
+            ((lon - west) / (east - west) * width * sc,
+             (top_y - float(mercator_y(lat))) / (top_y - bottom_y) * height * sc)
+            for lon, lat in points
+        ]
+
+    for polygon in polygons:
+        draw.polygon(convert(polygon[0]), fill=255)
+        for hole in polygon[1:]:
+            draw.polygon(convert(hole), fill=0)
+
+    boundary_alpha = mask_large.resize((width, height), Image.Resampling.LANCZOS)
+    if not boundary_alpha.getbbox():
+        raise RuntimeError("La máscara de la Comunitat Valenciana ha quedado vacía")
+    clipped = rgba.copy()
+    clipped.putalpha(ImageChops.multiply(clipped.getchannel("A"), boundary_alpha))
+    return clipped
+
+
+def render_cv_image(rgba_south_north: np.ndarray, lats: np.ndarray,
+                    lons: np.ndarray, bounds: list) -> Image.Image:
+    """Remuestreo visual al píxel climático más cercano, SIN interpolación.
+
+    El PNG incluye píxeles suficientes para reproducir el perímetro fino;
+    la resolución real continúa siendo 0,25 grados.
+    """
+    south, west = bounds[0]
+    north, east = bounds[1]
+    top_y, bottom_y = float(mercator_y(north)), float(mercator_y(south))
+    width = EXPORT_WIDTH
+    height = max(900, round(width * (top_y - bottom_y) / math.radians(east - west)))
+    # Centros de los píxeles de la imagen proyectada.
+    longitudes = west + ((np.arange(width) + 0.5) / width) * (east - west)
+    y_values = top_y - ((np.arange(height) + 0.5) / height) * (top_y - bottom_y)
+    latitudes = np.degrees(2 * np.arctan(np.exp(y_values)) - np.pi / 2)
+    dx = float(np.median(np.diff(lons)))
+    dy = float(np.median(np.diff(lats)))
+    xindices = np.clip(np.rint((longitudes - lons[0]) / dx).astype(int), 0, len(lons) - 1)
+    yindices = np.clip(np.rint((latitudes - lats[0]) / dy).astype(int), 0, len(lats) - 1)
+    image = Image.fromarray(rgba_south_north[yindices[:, None], xindices[None, :], :], "RGBA")
+    return soft_clip_cv(image, bounds)
+
+
 def extract_layer(payload: bytes, filename: str, variable: str) -> tuple[Image.Image, list, int, float]:
     with open_netcdf(payload) as ds:
         data = ds[variable]
@@ -125,7 +238,7 @@ def extract_layer(payload: bytes, filename: str, variable: str) -> tuple[Image.I
             raise ValueError(f"Sin coordenadas geográficas en {filename}")
         data = data.assign_coords({lon: ((data[lon] + 180) % 360) - 180})
         data = data.sortby(lon).sortby(lat)
-        data = data.sel({lat: slice(SOUTH - .20, NORTH + .20), lon: slice(WEST - .20, EAST + .20)})
+        data = data.sel({lat: slice(SOUTH - .35, NORTH + .35), lon: slice(WEST - .35, EAST + .35)})
         if "time" in data.coords:
             stamps = np.atleast_1d(data["time"].values)
             if len(stamps) > 1:
@@ -151,14 +264,18 @@ def extract_layer(payload: bytes, filename: str, variable: str) -> tuple[Image.I
         ).astype(np.uint8)
     rgba[:, :, 3] = np.where(finite, 205, 0).astype(np.uint8)
     # Leaflet imageOverlay espera la primera fila orientada hacia el norte.
-    rgba = np.flipud(rgba)
+    # Se conserva la matriz orientada de sur a norte para remuestrear en Mercator.
     dx = float(np.median(np.diff(lons)))
     dy = float(np.median(np.diff(lats)))
     bounds = [
         [round(float(lats.min() - dy / 2), 8), round(float(lons.min() - dx / 2), 8)],
         [round(float(lats.max() + dy / 2), 8), round(float(lons.max() + dx / 2), 8)],
     ]
-    return Image.fromarray(rgba, "RGBA"), bounds, int(finite.sum()), max(abs(dx), abs(dy))
+    if not (bounds[0][0] <= SOUTH and bounds[0][1] <= WEST and
+            bounds[1][0] >= NORTH and bounds[1][1] >= EAST):
+        raise ValueError(f"Rejilla insuficiente para las tres provincias: {bounds}")
+    image = render_cv_image(rgba, lats, lons, bounds)
+    return image, bounds, int(finite.sum()), max(abs(dx), abs(dy))
 
 
 def prepare(path: Path, period: str, version: str) -> dict:
@@ -190,6 +307,9 @@ def prepare(path: Path, period: str, version: str) -> dict:
             "periodo": period, "fuente": "Copernicus C3S · ERA5-Drought",
             "resolucion_aprox_grados": round(resolution, 4),
             "pixeles_validos": count,
+            "recorte": "Comunitat Valenciana · Alicante, Castellón y Valencia",
+            "borde": "antialias 2x; valores fuente sin interpolar",
+            "resolucion_visual_px": list(img.size),
         }
     manifest = {
         "producto": "SPI/SPEI ERA5-Drought",

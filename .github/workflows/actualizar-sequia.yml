@@ -1,5 +1,11 @@
 name: Actualizar SPI y SPEI (Copernicus CDS)
 on:
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/actualizar_sequia_cds.py'
+      - 'datos/base/limites_cv.polyline.json.gz'
+      - 'requirements-sequia.txt'
   workflow_dispatch:
   schedule:
     - cron: '21 7 6,16,26 * *'
