@@ -2,7 +2,7 @@
   "producto": "SPI/SPEI ERA5-Drought",
   "periodo": "2026-10",
   "dataset_type": "intermediate_dataset",
-  "actualizado_utc": "2026-12-05T16:59:36+00:00",
+  "actualizado_utc": "2026-12-05T17:24:13+00:00",
   "fuente_url": "https://cds.climate.copernicus.eu/datasets/derived-drought-historical-monthly",
   "licencia": "CC-BY 4.0 - Copernicus Climate Change Service (C3S), ECMWF",
   "indicadores": {
@@ -10,69 +10,93 @@
       "archivo": "spei_12.png",
       "bounds": [
         [
-          38.375,
+          37.625,
           -1.875
         ],
         [
-          40.625,
-          0.375
+          41.125,
+          1.125
         ]
       ],
       "periodo": "2026-10",
       "fuente": "Copernicus C3S · ERA5-Drought",
       "resolucion_aprox_grados": 0.25,
-      "pixeles_validos": 74
+      "pixeles_validos": 117,
+      "recorte": "Comunitat Valenciana · Alicante, Castellón y Valencia",
+      "borde": "antialias 2x; valores fuente sin interpolar",
+      "resolucion_visual_px": [
+        1400,
+        2114
+      ]
     },
     "spei_3": {
       "archivo": "spei_3.png",
       "bounds": [
         [
-          38.375,
+          37.625,
           -1.875
         ],
         [
-          40.625,
-          0.375
+          41.125,
+          1.125
         ]
       ],
       "periodo": "2026-10",
       "fuente": "Copernicus C3S · ERA5-Drought",
       "resolucion_aprox_grados": 0.25,
-      "pixeles_validos": 74
+      "pixeles_validos": 117,
+      "recorte": "Comunitat Valenciana · Alicante, Castellón y Valencia",
+      "borde": "antialias 2x; valores fuente sin interpolar",
+      "resolucion_visual_px": [
+        1400,
+        2114
+      ]
     },
     "spei_6": {
       "archivo": "spei_6.png",
       "bounds": [
         [
-          38.375,
+          37.625,
           -1.875
         ],
         [
-          40.625,
-          0.375
+          41.125,
+          1.125
         ]
       ],
       "periodo": "2026-10",
       "fuente": "Copernicus C3S · ERA5-Drought",
       "resolucion_aprox_grados": 0.25,
-      "pixeles_validos": 74
+      "pixeles_validos": 117,
+      "recorte": "Comunitat Valenciana · Alicante, Castellón y Valencia",
+      "borde": "antialias 2x; valores fuente sin interpolar",
+      "resolucion_visual_px": [
+        1400,
+        2114
+      ]
     },
     "spi_3": {
       "archivo": "spi_3.png",
       "bounds": [
         [
-          38.375,
+          37.625,
           -1.875
         ],
         [
-          40.625,
-          0.375
+          41.125,
+          1.125
         ]
       ],
       "periodo": "2026-10",
       "fuente": "Copernicus C3S · ERA5-Drought",
       "resolucion_aprox_grados": 0.25,
-      "pixeles_validos": 74
+      "pixeles_validos": 117,
+      "recorte": "Comunitat Valenciana · Alicante, Castellón y Valencia",
+      "borde": "antialias 2x; valores fuente sin interpolar",
+      "resolucion_visual_px": [
+        1400,
+        2114
+      ]
     }
   }
 }
