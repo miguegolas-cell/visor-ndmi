@@ -36,7 +36,7 @@ jobs:
           python -m unittest discover -s tests -p test_indices_punto.py -v
       - name: Generar rejilla numérica NDVI y NDMI
         env:
-          GEE_SERVICE_ACCOUNT_JSON: \${{ secrets.GEE_SERVICE_ACCOUNT_JSON }}
+          GEE_SERVICE_ACCOUNT_JSON: ${{ secrets.GEE_SERVICE_ACCOUNT_JSON }}
         run: python scripts/publicar_indices_numericos.py
       - name: Publicar rejillas y manifiesto
         shell: bash
