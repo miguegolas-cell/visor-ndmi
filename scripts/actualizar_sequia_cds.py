@@ -46,7 +46,6 @@ COLORS = [
     (2.0, (49, 54, 149)),
     (3.0, (28, 27, 96)),
 ]
-REGEX = re.compile(r"^(spi|spei)(\d{1,2})_.*_(\d{6})\.nc$", re.IGNORECASE)
 
 
 def months_back(n: int) -> tuple[str, str]:
@@ -87,34 +86,48 @@ def source_members(path: Path) -> list[tuple[str, bytes]]:
     raise ValueError("La descarga no es un ZIP con NetCDF ni un archivo .nc")
 
 
-def extract_layer(payload: bytes, filename: str) -> tuple[Image.Image, list, int, float]:
-    with tempfile.NamedTemporaryFile(suffix=".nc") as tmp:
-        tmp.write(payload)
-        tmp.flush()
-        with xr.open_dataset(tmp.name, engine="netcdf4") as ds:
-            # La descarga ERA5-Drought incluye la variable SPI/SPEI en cada archivo.
-            candidates = [v for v in ds.data_vars if v.lower().startswith(("spi", "spei"))]
-            if len(candidates) != 1:
-                if len(ds.data_vars) != 1:
-                    raise ValueError(f"Variables no reconocidas en {filename}: {list(ds.data_vars)}")
-                candidates = list(ds.data_vars)
-            data = ds[candidates[0]]
-            lat = next((name for name in ("latitude", "lat") if name in data.coords), None)
-            lon = next((name for name in ("longitude", "lon") if name in data.coords), None)
-            if not lat or not lon:
-                raise ValueError(f"Sin coordenadas geográficas en {filename}")
-            data = data.assign_coords({lon: ((data[lon] + 180) % 360) - 180})
-            data = data.sortby(lon).sortby(lat)
-            data = data.sel({lat: slice(SOUTH - .20, NORTH + .20), lon: slice(WEST - .20, EAST + .20)})
-            data = data.squeeze(drop=True)
-            if data.ndim != 2 or set(data.dims) != {lat, lon}:
-                raise ValueError(f"Dimensiones inesperadas en {filename}: {data.dims}")
-            data = data.transpose(lat, lon)
-            lats = np.asarray(data[lat].values, dtype=float)
-            lons = np.asarray(data[lon].values, dtype=float)
-            if len(lats) < 2 or len(lons) < 2:
-                raise ValueError(f"La rejilla no cubre Valencia: {filename}")
-            values = np.asarray(data.values, dtype=float)
+def names_for_member(payload: bytes, filename: str) -> list[tuple[str, str]]:
+    """Identify index and accumulation from NetCDF variable names or source filename."""
+    from io import BytesIO
+    identified = {}
+    with xr.open_dataset(BytesIO(payload), engine="netcdf4") as ds:
+        for variable in ds.data_vars:
+            name = variable.lower().replace("-", "").replace("_", "")
+            match = re.search(r"(spei|spi)0?(3|6|12)(?![0-9])", name)
+            if not match:
+                # A descriptive filename can disambiguate a generic NetCDF variable.
+                match = re.search(r"(spei|spi)0?(3|6|12)(?![0-9])", filename.lower())
+            if match:
+                key = f"{match.group(1)}_{int(match.group(2))}"
+                if key in TARGETS and key not in identified:
+                    identified[key] = variable
+    return list(identified.items())
+
+
+def extract_layer(payload: bytes, filename: str, variable: str) -> tuple[Image.Image, list, int, float]:
+    from io import BytesIO
+    with xr.open_dataset(BytesIO(payload), engine="netcdf4") as ds:
+        data = ds[variable]
+        lat = next((name for name in ("latitude", "lat") if name in data.coords), None)
+        lon = next((name for name in ("longitude", "lon") if name in data.coords), None)
+        if not lat or not lon:
+            raise ValueError(f"Sin coordenadas geográficas en {filename}")
+        data = data.assign_coords({lon: ((data[lon] + 180) % 360) - 180})
+        data = data.sortby(lon).sortby(lat)
+        data = data.sel({lat: slice(SOUTH - .20, NORTH + .20), lon: slice(WEST - .20, EAST + .20)})
+        if "time" in data.coords:
+            stamps = np.atleast_1d(data["time"].values)
+            if len(stamps) > 1:
+                data = data.isel(time=-1)
+        data = data.squeeze(drop=True)
+        if data.ndim != 2 or set(data.dims) != {lat, lon}:
+            raise ValueError(f"Dimensiones inesperadas en {filename}: {data.dims}")
+        data = data.transpose(lat, lon)
+        lats = np.asarray(data[lat].values, dtype=float)
+        lons = np.asarray(data[lon].values, dtype=float)
+        if len(lats) < 2 or len(lons) < 2:
+            raise ValueError(f"La rejilla no cubre Valencia: {filename}")
+        values = np.asarray(data.values, dtype=float)
     finite = np.isfinite(values) & (np.abs(values) <= 10)
     if finite.sum() < 3:
         raise ValueError(f"Sin valores válidos en {filename}")
@@ -141,17 +154,11 @@ def prepare(path: Path, period: str, version: str) -> dict:
     by_id: dict[str, tuple[Image.Image, list, int, float]] = {}
     seen = set()
     for filename, payload in source_members(path):
-        found = REGEX.match(filename)
-        if not found:
-            continue
-        kind, months, yyyy_mm = found.groups()
-        key = f"{kind.lower()}_{int(months)}"
-        if key not in TARGETS or yyyy_mm != period.replace("-", ""):
-            continue
-        if key in seen:
-            raise ValueError(f"Producto repetido en descarga: {key}")
-        seen.add(key)
-        by_id[key] = extract_layer(payload, filename)
+        for key, variable in names_for_member(payload, filename):
+            if key in seen:
+                raise ValueError(f"Producto repetido en descarga: {key}")
+            seen.add(key)
+            by_id[key] = extract_layer(payload, filename, variable)
     missing = set(TARGETS) - set(by_id)
     if missing:
         raise ValueError(f"Faltan índices {sorted(missing)} para el periodo {period}")
