@@ -86,11 +86,23 @@ def source_members(path: Path) -> list[tuple[str, bytes]]:
     raise ValueError("La descarga no es un ZIP con NetCDF ni un archivo .nc")
 
 
+from contextlib import contextmanager
+
+
+@contextmanager
+def open_netcdf(payload: bytes):
+    """netCDF4 abre un fichero temporal real (admite NetCDF3 y NetCDF4)."""
+    with tempfile.NamedTemporaryFile(suffix=".nc") as tmp:
+        tmp.write(payload)
+        tmp.flush()
+        with xr.open_dataset(tmp.name, engine="netcdf4") as dataset:
+            yield dataset
+
+
 def names_for_member(payload: bytes, filename: str) -> list[tuple[str, str]]:
     """Identify index and accumulation from NetCDF variable names or source filename."""
-    from io import BytesIO
     identified = {}
-    with xr.open_dataset(BytesIO(payload), engine="netcdf4") as ds:
+    with open_netcdf(payload) as ds:
         for variable in ds.data_vars:
             name = variable.lower().replace("-", "").replace("_", "")
             match = re.search(r"(spei|spi)0?(3|6|12)(?![0-9])", name)
@@ -105,8 +117,7 @@ def names_for_member(payload: bytes, filename: str) -> list[tuple[str, str]]:
 
 
 def extract_layer(payload: bytes, filename: str, variable: str) -> tuple[Image.Image, list, int, float]:
-    from io import BytesIO
-    with xr.open_dataset(BytesIO(payload), engine="netcdf4") as ds:
+    with open_netcdf(payload) as ds:
         data = ds[variable]
         lat = next((name for name in ("latitude", "lat") if name in data.coords), None)
         lon = next((name for name in ("longitude", "lon") if name in data.coords), None)
