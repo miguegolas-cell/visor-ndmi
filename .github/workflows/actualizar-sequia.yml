@@ -1,0 +1,35 @@
+name: Actualizar SPI y SPEI (Copernicus CDS)
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '21 7 6,16,26 * *'
+permissions:
+  contents: write
+concurrency:
+  group: actualizar-sequia-cds
+  cancel-in-progress: false
+jobs:
+  actualizar-sequia:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Dependencias
+        run: python -m pip install -r requirements-sequia.txt
+      - name: Obtener SPI y SPEI
+        env:
+          CDSAPI_KEY: ${{ secrets.CDSAPI_KEY }}
+        run: python scripts/actualizar_sequia_cds.py
+      - name: Guardar mapas y metadatos
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add datos/sequia/
+          if ! git diff --cached --quiet; then
+            git commit -m "Actualizar índices SPI y SPEI"
+            git push
+          else
+            echo "Los datos no han cambiado"
+          fi
