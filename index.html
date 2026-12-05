@@ -186,8 +186,9 @@
       'PNOA / Ortofoto IGN': pnoa,
       'OpenStreetMap': osm
     };
-    const overlayMaps = { 'NDMI / Moisture Index': ndmiLayer };
-    L.control.layers(baseMaps, overlayMaps, { collapsed: false }).addTo(map);
+    // El control superior derecho sirve exclusivamente para cambiar el mapa base.
+    // Las capas temáticas (NDMI, NDVI, SPI y SPEI) se gestionan abajo.
+    L.control.layers(baseMaps, {}, { collapsed: false }).addTo(map);
     L.control.scale({ metric: true, imperial: false }).addTo(map);
 
     // Capas independientes: el NDMI original sigue disponible y es la opción inicial.
@@ -294,13 +295,6 @@
         mostrarLeyenda(tipo);
       }
     }
-    // Mantener sincronizados el selector principal y el control nativo Leaflet.
-    map.on('overlayadd', function(event) {
-      if (event.layer === ndmiLayer && indiceSelector.value !== 'ndmi') {
-        indiceSelector.value = 'ndmi';
-        seleccionarIndice();
-      }
-    });
     indiceSelector.addEventListener('change', seleccionarIndice);
     // El manifiesto de NDMI se crea con la primera ejecución válida.
     // Si aún no existe, la imagen original sigue funcionando como siempre.
