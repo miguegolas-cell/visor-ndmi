@@ -226,6 +226,13 @@
         mostrarLeyenda(true);
       }
     }
+    // Mantener sincronizados el selector principal y el control nativo Leaflet.
+    map.on('overlayadd', function(event) {
+      if (event.layer === ndmiLayer && indiceSelector.value !== 'ndmi') {
+        indiceSelector.value = 'ndmi';
+        seleccionarIndice();
+      }
+    });
     indiceSelector.addEventListener('change', seleccionarIndice);
     fetch('datos/sequia/manifest.json', { cache: 'no-store' }).then(response => {
       if (!response.ok) throw new Error('No publicado');
@@ -283,7 +290,7 @@
         });
 
         const link = document.createElement('a');
-        link.download = 'Vista_actual_NDMI_Valencia.png';
+        link.download = 'Vista_actual_' + indiceSelector.value.toUpperCase() + '_Valencia.png';
         link.href = canvas.toDataURL('image/png');
         document.body.appendChild(link);
         link.click();
