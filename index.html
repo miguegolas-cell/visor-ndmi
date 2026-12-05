@@ -2,7 +2,7 @@
 <html lang="es">
 <head>
   <meta charset="utf-8">
-  <title>Índice NDMI - Moisture Index</title>
+  <title>MetVlc · NDMI, SPI y SPEI | Vegetación y sequía</title>
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
@@ -45,6 +45,14 @@
     .color-box { width: 28px; height: 14px; border-radius: 4px; border: 1px solid rgba(0,0,0,0.22); flex: 0 0 auto; }
     .note { font-size: 11px; color: #607078; margin-top: 7px; line-height: 1.25; }
     .leaflet-control-layers { font-size: 13px; }
+    .metvlc-sequia-raster { image-rendering: pixelated; }
+    .sequia-controls { margin: 0 0 10px; padding: 8px 10px; background: #eef3f5; border: 1px solid #cfdadd; border-radius: 10px; }
+    .sequia-controls label { display: block; font-size: 12.5px; font-weight: 700; margin-bottom: 5px; }
+    .sequia-controls select { width: 100%; max-width: 100%; padding: 8px; border: 1px solid #adc1ca; background: #fff; border-radius: 7px; color: #233649; font-size: 13px; }
+    .sequia-status { font-size: 11.5px; margin: 6px 0 0; color: #4a5a61; line-height: 1.4; }
+    .sequia-gradient { height: 15px; border-radius: 4px; background: linear-gradient(90deg, #800026, #d73027, #fdae61, #f7f7f7, #abd9e9, #4575b4, #1c1b60); }
+    .sequia-gradient-labels { display: flex; justify-content: space-between; font-size: 11px; color: #4a5a61; margin: 6px 0; }
+    .sequia-hidden { display: none !important; }
 
     .download-buttons {
       display: flex;
@@ -90,27 +98,40 @@
 <body>
   <div class="visor-full">
     <section class="banner">
-      <h1>Índice NDMI / Moisture Index</h1>
-      <p>Visor de humedad de la vegetación sobre terreno forestal. Fondo topográfico con relieve y topónimos.</p>
+      <h1>NDMI · SPI · SPEI</h1>
+      <p>Humedad de la vegetación y sequía climática en la Comunitat Valenciana. El NDMI y los índices de sequía tienen resoluciones diferentes.</p>
     </section>
     <div class="map-wrap"><div id="map"></div></div>
     <section class="bottom-panel">
       <div class="info-panel">
         <h2>Control de visualización</h2>
         <p>El visor abre con mapa topográfico con relieve y topónimos. Puedes cambiar a PNOA, OpenStreetMap o relieve sombreado.</p>
+        <div class="sequia-controls">
+          <label for="indiceSelector">Capa de humedad o sequía</label>
+          <select id="indiceSelector">
+            <option value="ndmi">NDMI · Humedad de la vegetación</option>
+            <option value="spi_3" disabled>SPI · 3 meses (pendiente de datos)</option>
+            <option value="spei_3" disabled>SPEI · 3 meses (pendiente de datos)</option>
+            <option value="spei_6" disabled>SPEI · 6 meses (pendiente de datos)</option>
+            <option value="spei_12" disabled>SPEI · 12 meses (pendiente de datos)</option>
+          </select>
+          <div id="sequiaStatus" class="sequia-status" aria-live="polite">Capa NDMI original · datos independientes de sequía</div>
+        </div>
         <div class="opacity-control">
-          <label for="opacitySlider"><span>Opacidad de la capa NDMI</span><span id="opacityValue">65%</span></label>
+          <label for="opacitySlider"><span>Opacidad de la capa seleccionada</span><span id="opacityValue">65%</span></label>
           <input id="opacitySlider" type="range" min="0" max="1" step="0.05" value="0.65">
         </div>
 
         <div class="download-buttons">
-          <button class="download-btn" id="downloadNdmiBtn" type="button">Descargar capa NDMI</button>
+          <button class="download-btn" id="downloadNdmiBtn" type="button">Descargar capa seleccionada</button>
           <button class="download-btn" id="captureMapBtn" type="button">Descargar vista actual</button>
         </div>
       </div>
       <aside class="legend">
-        <h2>Leyenda orientativa</h2>
-        <div class="legend-grid">
+        <h2 id="tituloLeyenda">Leyenda NDMI</h2>
+        <div class="sequia-gradient sequia-hidden" id="sequiaGradient"></div>
+        <div class="sequia-gradient-labels sequia-hidden" id="sequiaGradientLabels"><span>−3 Sequía extrema</span><span>+3 Muy húmedo</span></div>
+        <div class="legend-grid" id="ndmiLegendGrid">
           <div class="legend-row"><span class="color-box" style="background:#800000;"></span>Muy seco</div>
           <div class="legend-row"><span class="color-box" style="background:#ff0000;"></span>Seco</div>
           <div class="legend-row"><span class="color-box" style="background:#ffff00;"></span>Transición</div>
@@ -118,7 +139,7 @@
           <div class="legend-row"><span class="color-box" style="background:#0000ff;"></span>Húmedo</div>
           <div class="legend-row"><span class="color-box" style="background:#000080;"></span>Muy húmedo</div>
         </div>
-        <div class="note">Leyenda cualitativa. Para clases numéricas exactas hace falta un GeoTIFF analítico con valores NDMI reales.</div>
+        <div class="note" id="sequiaLegendNote">Leyenda cualitativa. Para clases numéricas exactas hace falta un GeoTIFF analítico con valores NDMI reales.</div>
       </aside>
     </section>
   </div>
@@ -159,11 +180,86 @@
     L.control.layers(baseMaps, overlayMaps, { collapsed: false }).addTo(map);
     L.control.scale({ metric: true, imperial: false }).addTo(map);
 
+    // Capas independientes: el NDMI original sigue disponible y es la opción inicial.
+    const indiceSelector = document.getElementById('indiceSelector');
+    const sequiaStatus = document.getElementById('sequiaStatus');
+    const sequiaLegend = document.getElementById('sequiaGradient');
+    const sequiaGradientLabels = document.getElementById('sequiaGradientLabels');
+    const ndmiLegendGrid = document.getElementById('ndmiLegendGrid');
+    const sequiaLegendNote = document.getElementById('sequiaLegendNote');
+    const tituloLeyenda = document.getElementById('tituloLeyenda');
+    let activeLayer = ndmiLayer;
+    let activeSequiaLayer = null;
+    let sequiaManifest = null;
+
+    function mostrarLeyenda(usarSequia) {
+      tituloLeyenda.textContent = usarSequia ? 'Leyenda SPI / SPEI' : 'Leyenda NDMI';
+      sequiaLegend.classList.toggle('sequia-hidden', !usarSequia);
+      sequiaGradientLabels.classList.toggle('sequia-hidden', !usarSequia);
+      ndmiLegendGrid.classList.toggle('sequia-hidden', usarSequia);
+      sequiaLegendNote.textContent = usarSequia
+        ? 'Índice estandarizado: valores negativos = sequía; positivos = condiciones húmedas. Rejilla climática de baja resolución, no apta para evaluar parcelas.'
+        : 'Leyenda cualitativa. Para clases numéricas exactas hace falta un GeoTIFF analítico con valores NDMI reales.';
+    }
+    function seleccionarIndice() {
+      const tipo = indiceSelector.value;
+      if (activeSequiaLayer) { map.removeLayer(activeSequiaLayer); activeSequiaLayer = null; }
+      if (tipo === 'ndmi') {
+        if (!map.hasLayer(ndmiLayer)) map.addLayer(ndmiLayer);
+        activeLayer = ndmiLayer;
+        sequiaStatus.textContent = 'NDMI original · humedad de la vegetación';
+        mostrarLeyenda(false);
+      } else {
+        const dato = sequiaManifest && sequiaManifest.indicadores && sequiaManifest.indicadores[tipo];
+        if (!dato || !dato.bounds || !dato.archivo) {
+          indiceSelector.value = 'ndmi';
+          seleccionarIndice();
+          return;
+        }
+        if (map.hasLayer(ndmiLayer)) map.removeLayer(ndmiLayer);
+        const ruta = 'datos/sequia/' + encodeURIComponent(dato.archivo);
+        activeSequiaLayer = L.imageOverlay(ruta, dato.bounds, {
+          opacity: parseFloat(slider.value), interactive: false,
+          className: 'metvlc-sequia-raster',
+          attribution: 'Copernicus Climate Change Service (C3S), ECMWF · ERA5-Drought'
+        }).addTo(map);
+        activeSequiaLayer.on('error', () => { sequiaStatus.textContent = 'Error al cargar el mapa de sequía. Prueba a recargar la página.'; });
+        activeLayer = activeSequiaLayer;
+        sequiaStatus.textContent = (tipo.toUpperCase().replace('_', ' · ') + ' meses · periodo ' +
+          (dato.periodo || 'no indicado') + ' · Fuente: Copernicus C3S (ERA5-Drought)');
+        mostrarLeyenda(true);
+      }
+    }
+    // Mantener sincronizados el selector principal y el control nativo Leaflet.
+    map.on('overlayadd', function(event) {
+      if (event.layer === ndmiLayer && indiceSelector.value !== 'ndmi') {
+        indiceSelector.value = 'ndmi';
+        seleccionarIndice();
+      }
+    });
+    indiceSelector.addEventListener('change', seleccionarIndice);
+    fetch('datos/sequia/manifest.json', { cache: 'no-store' }).then(response => {
+      if (!response.ok) throw new Error('No publicado');
+      return response.json();
+    }).then(manifest => {
+      sequiaManifest = manifest;
+      for (const id of ['spi_3', 'spei_3', 'spei_6', 'spei_12']) {
+        const opt = indiceSelector.querySelector('option[value="' + id + '"]');
+        if (opt && manifest.indicadores && manifest.indicadores[id]) {
+          opt.disabled = false;
+          opt.textContent = id.toUpperCase().replace('_', ' · ') + ' meses';
+        }
+      }
+      sequiaStatus.textContent = 'NDMI original · SPI/SPEI disponibles para seleccionar si hay datos publicados.';
+    }).catch(() => {
+      sequiaStatus.textContent = 'NDMI disponible. SPI/SPEI pendientes de la primera descarga de Copernicus.';
+    });
+
     const slider = document.getElementById('opacitySlider');
     const opacityValue = document.getElementById('opacityValue');
     slider.addEventListener('input', function(e) {
       const value = parseFloat(e.target.value);
-      ndmiLayer.setOpacity(value);
+      if (activeLayer) activeLayer.setOpacity(value);
       opacityValue.textContent = Math.round(value * 100) + '%';
     });
 
@@ -171,9 +267,11 @@
     const captureMapBtn = document.getElementById('captureMapBtn');
 
     downloadNdmiBtn.addEventListener('click', function() {
+      const tipo = indiceSelector.value;
+      const dato = tipo !== 'ndmi' && sequiaManifest?.indicadores?.[tipo];
       const link = document.createElement('a');
-      link.href = 'Layer0.png';
-      link.download = 'NDMI_Valencia_Forestal.png';
+      link.href = dato ? 'datos/sequia/' + encodeURIComponent(dato.archivo) : 'Layer0.png';
+      link.download = dato ? (tipo.toUpperCase() + '_' + dato.periodo + '_Valencia.png') : 'NDMI_Valencia_Forestal.png';
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
@@ -198,7 +296,7 @@
         });
 
         const link = document.createElement('a');
-        link.download = 'Vista_actual_NDMI_Valencia.png';
+        link.download = 'Vista_actual_' + indiceSelector.value.toUpperCase() + '_Valencia.png';
         link.href = canvas.toDataURL('image/png');
         document.body.appendChild(link);
         link.click();
