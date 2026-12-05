@@ -1,0 +1,41 @@
+{
+  "producto": "NDMI Sentinel-2 SR Harmonized",
+  "fuente": "COPERNICUS/S2_SR_HARMONIZED",
+  "proyecto_earth_engine": "incendios-245615",
+  "asset_recorte": "projects/incendios-245615/assets/provincia_valencia",
+  "periodo_inicio": "2026-10-22",
+  "periodo_fin_exclusivo": "2026-12-06",
+  "ultima_escena_utc": "2026-11-30T11:00:03.433000+00:00",
+  "numero_escenas": 36,
+  "nubosidad_maxima_por_escena_pct": 30,
+  "cobertura_valida": 0.9965,
+  "bandas": [
+    "B8A",
+    "B11"
+  ],
+  "ventana_dias": 45,
+  "scl_excluidas": [
+    3,
+    8,
+    9,
+    10,
+    11
+  ],
+  "bounds": [
+    [
+      38.534098589468,
+      -1.679271175927163
+    ],
+    [
+      40.363559526968,
+      0.1249959139165868
+    ]
+  ],
+  "archivo": "Layer0.png",
+  "actualizado_utc": "2026-12-05T18:12:00+00:00",
+  "imagen": {
+    "ancho": 1009,
+    "alto": 1024,
+    "fraccion_png_visible": 0.3447
+  }
+}
