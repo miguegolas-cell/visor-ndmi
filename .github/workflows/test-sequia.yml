@@ -33,3 +33,47 @@ jobs:
               assert value in page, f"Falta {value}"
           print("Controles y capa NDMI originales encontrados")
           PY
+  validar-descarga-real:
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      CDSAPI_KEY: ${{ secrets.CDSAPI_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Comprobar si existe el secreto CDS
+        run: |
+          if [ -z "$CDSAPI_KEY" ]; then
+            echo "::notice::Falta CDSAPI_KEY: se omite validación en directo."
+          else
+            echo "CDSAPI_KEY está configurado. No se mostrará su valor."
+          fi
+      - uses: actions/setup-python@v5
+        if: env.CDSAPI_KEY != ''
+        with:
+          python-version: '3.11'
+      - name: Instalar dependencias
+        if: env.CDSAPI_KEY != ''
+        run: python -m pip install -r requirements-sequia.txt
+      - name: Descargar y generar cuatro mapas reales (sin publicar)
+        if: env.CDSAPI_KEY != ''
+        run: python scripts/actualizar_sequia_cds.py
+      - name: Comprobar productos
+        if: env.CDSAPI_KEY != ''
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          m=json.loads(Path("datos/sequia/manifest.json").read_text())
+          assert set(m["indicadores"]) == {"spi_3", "spei_3", "spei_6", "spei_12"}
+          for v in m["indicadores"].values():
+              assert (Path("datos/sequia") / v["archivo"]).is_file()
+          print("Periodo verificado:",m["periodo"])
+          PY
+      - name: Guardar mapas como artefacto de prueba
+        if: env.CDSAPI_KEY != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: mapas-sequia-validacion
+          path: datos/sequia/
+          retention-days: 7
