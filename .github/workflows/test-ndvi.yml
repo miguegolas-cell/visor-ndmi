@@ -1,0 +1,54 @@
+name: Verificar integración NDVI en MetVlc
+
+on:
+  pull_request:
+    paths:
+      - 'index.html'
+      - 'scripts/actualizar_ndvi_ee.py'
+      - 'tests/test_ndvi.py'
+      - '.github/workflows/actualizar-ndvi.yml'
+      - '.github/workflows/test-ndvi.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  comprobar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Instalar Pillow para pruebas offline
+        run: python -m pip install "Pillow>=10"
+      - name: Comprobar código y PNG de referencia
+        run: |
+          python -m py_compile scripts/actualizar_ndvi_ee.py
+          python -m unittest discover -s tests -p test_ndvi.py -v
+      - name: Verificar JavaScript del visor y capas independientes
+        run: |
+          node - <<'JS'
+          const fs = require('fs');
+          const vm = require('vm');
+          const html = fs.readFileSync('index.html', 'utf8');
+          const scripts = [...html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g)];
+          const appScript = scripts.map(m => m[1]).filter(x => x.trim()).pop();
+          if (!appScript) throw new Error('JavaScript del visor no encontrado');
+          new vm.Script(appScript, {filename: 'visor-metvlc.js'});
+          for (const required of [
+            'option value="ndvi"',
+            'datos/ndvi/manifest.json',
+            'datos/sequia/manifest.json',
+            'Layer0.png',
+            'ndviLegendGrid',
+            'ndmiLegendGrid',
+            'NDVI_Valencia_Forestal.png',
+            'SPI · 3 meses',
+            'SPEI · 12 meses'
+          ]) {
+            if (!html.includes(required)) throw new Error('Falta: ' + required);
+          }
+          console.log('Sintaxis JS y capas NDMI/NDVI/SPI/SPEI correctas');
+          JS
