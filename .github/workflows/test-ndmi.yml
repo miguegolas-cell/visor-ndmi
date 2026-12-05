@@ -1,0 +1,38 @@
+name: Verificar automatización NDMI
+on:
+  pull_request:
+    paths:
+      - 'scripts/actualizar_ndmi_ee.py'
+      - 'requirements-ndmi.txt'
+      - 'tests/test_ndmi.py'
+      - '.github/workflows/actualizar-ndmi.yml'
+      - '.github/workflows/test-ndmi.yml'
+      - 'index.html'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  comprobar-ndmi:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Instalar dependencias para pruebas sin Earth Engine
+        run: python -m pip install "Pillow>=10"
+      - name: Comprobar sintaxis Python
+        run: python -m py_compile scripts/actualizar_ndmi_ee.py
+      - name: Comprobar código y validación de PNG sin credenciales
+        run: python -m unittest discover -s tests -p test_ndmi.py -v
+      - name: Comprobar que la capa NDMI permanece disponible en el visor
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          html = Path("index.html").read_text(encoding="utf-8")
+          assert "Layer0.png" in html
+          assert "indiceSelector" in html
+          assert "datos/sequia/manifest.json" in html
+          assert Path("Layer0.png").stat().st_size > 100_000
+          print("Visor NDMI y SPI/SPEI intacto")
+          PY
