@@ -2,7 +2,7 @@
   "producto": "SPI/SPEI ERA5-Drought",
   "periodo": "2026-10",
   "dataset_type": "intermediate_dataset",
-  "actualizado_utc": "2026-12-05T17:24:13+00:00",
+  "actualizado_utc": "2026-12-06T16:27:06+00:00",
   "fuente_url": "https://cds.climate.copernicus.eu/datasets/derived-drought-historical-monthly",
   "licencia": "CC-BY 4.0 - Copernicus Climate Change Service (C3S), ECMWF",
   "indicadores": {
